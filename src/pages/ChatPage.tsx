@@ -1,25 +1,27 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useSession, type RoomSession } from '../app/sessionContext.tsx'
+import { NotificationsBanner } from '../components/app/NotificationsToggle.tsx'
 import { ChatHeader } from '../components/chat/ChatHeader.tsx'
 import { Composer } from '../components/chat/Composer.tsx'
 import { MessageList } from '../components/chat/MessageList.tsx'
 import { RoomMediaProvider } from '../components/chat/roomMediaContext.tsx'
 import { Button } from '../components/ui/Button.tsx'
 import { CenteredCard } from '../components/ui/CenteredCard.tsx'
+import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx'
 import { useRoomChat, type ChatEndReason } from '../hooks/useRoomChat.ts'
 import { useServerClock } from '../hooks/useServerClock.ts'
 import { useVisualViewportHeight } from '../hooks/useVisualViewportHeight.ts'
+import { DEFAULT_HOST_ALIAS, decryptHostAlias, MAX_ROOM_LABEL_LENGTH } from '../lib/crypto/index.ts'
 import { markRoomRead } from '../services/activityService.ts'
-import { signOut } from '../services/authService.ts'
 import { ServiceError } from '../services/errors.ts'
-import { deleteRoom } from '../services/roomService.ts'
-import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx'
+import { forgetGuest } from '../services/guestService.ts'
+import { deleteRoom, setHostAlias } from '../services/roomService.ts'
 
 export function ChatPage() {
   const { room, admin } = useSession()
-  // Sem sessão de conversa em memória (ex.: página recarregada):
-  // o admin desbloqueado volta ao painel; os demais, à tela do código.
+  // Sem conversa aberta (ex.: página recarregada): o admin volta ao painel; o convidado,
+  // à tela inicial, que reabre sozinha a conversa guardada neste aparelho.
   if (!room) return <Navigate to={admin ? '/admin' : '/'} replace />
   return <ChatRoom key={room.roomId} session={room} />
 }
@@ -27,15 +29,15 @@ export function ChatPage() {
 const END_TEXT: Record<ChatEndReason | 'deleted', { title: string; body: string }> = {
   deleted: {
     title: 'Conversa apagada',
-    body: 'A conversa, as mensagens, fotos, vídeos e áudios foram apagados para os dois participantes.',
+    body: 'O canal, as mensagens, fotos, vídeos e áudios foram apagados. A pessoa precisará de um novo código para falar com você.',
   },
   expired: {
-    title: 'Conversa expirada',
-    body: 'O prazo de 24 horas terminou. O conteúdo não pode mais ser acessado e está sendo removido do servidor.',
+    title: 'Conversa encerrada',
+    body: 'Esta conversa não está mais disponível. Peça um novo código para continuar.',
   },
   revoked: {
-    title: 'Acesso encerrado',
-    body: 'A conversa foi excluída, expirou ou o código foi usado em outro aparelho.',
+    title: 'Conversa encerrada',
+    body: 'Esta conversa foi encerrada ou o código foi usado em outro aparelho. Peça um novo código para continuar.',
   },
 }
 
@@ -43,9 +45,22 @@ function ChatRoom({ session }: { session: RoomSession }) {
   const navigate = useNavigate()
   const { setRoom } = useSession()
   const { now } = useServerClock()
-  const { messages, status, expiresAt, connected, sendError, sendText, sendImage, sendVideo, sendAudio } = useRoomChat(session, now)
+  const { messages, status, hostAlias, connected, sendError, sendText, sendImage, sendVideo, sendAudio } = useRoomChat(session, now)
   const viewportHeight = useVisualViewportHeight()
   const isAdmin = session.role === 'admin'
+
+  // Nome com que o convidado vê o administrador (cifrado com a chave da sala).
+  const [alias, setAlias] = useState(DEFAULT_HOST_ALIAS)
+  useEffect(() => {
+    if (!hostAlias) return
+    let cancelled = false
+    void decryptHostAlias(session.roomKey, session.roomId, hostAlias).then((name) => {
+      if (!cancelled) setAlias(name)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [hostAlias, session.roomKey, session.roomId])
 
   // Admin com a conversa aberta: tudo que chega já conta como lido.
   const messageCount = messages.length
@@ -54,7 +69,7 @@ function ChatRoom({ session }: { session: RoomSession }) {
     markRoomRead(session.roomId).catch(() => {})
   }, [isAdmin, status.kind, messageCount, session.roomId])
 
-  // Admin e convidado podem apagar a conversa pelo chat (para os dois).
+  // Só o administrador apaga o canal (para os dois).
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -74,25 +89,43 @@ function ChatRoom({ session }: { session: RoomSession }) {
     }
   }
 
-  async function leave() {
-    // O React Router aplica a navegação depois da limpeza da sessão; nesse
-    // intervalo, o redirecionamento de "sem sessão" acima leva o admin ao painel.
-    if (isAdmin) {
-      await markRoomRead(session.roomId).catch(() => {})
-      navigate('/admin')
-      setRoom(null)
-    } else {
-      navigate('/', { replace: true })
-      setRoom(null)
-      await signOut()
+  // Admin: troca o nome com que aparece para esta pessoa.
+  const [editingAlias, setEditingAlias] = useState(false)
+  const [aliasDraft, setAliasDraft] = useState('')
+  const [savingAlias, setSavingAlias] = useState(false)
+  const [aliasError, setAliasError] = useState<string | null>(null)
+
+  async function saveAlias() {
+    setSavingAlias(true)
+    setAliasError(null)
+    try {
+      const saved = await setHostAlias(session.roomId, session.roomKey, aliasDraft)
+      setAlias(saved ?? DEFAULT_HOST_ALIAS)
+      setEditingAlias(false)
+    } catch (err) {
+      setAliasError(err instanceof ServiceError ? err.message : 'Não foi possível salvar o nome.')
+    } finally {
+      setSavingAlias(false)
     }
+  }
+
+  async function backToPanel() {
+    await markRoomRead(session.roomId).catch(() => {})
+    navigate('/admin')
+    setRoom(null)
+  }
+
+  async function useAnotherCode() {
+    await forgetGuest()
+    setRoom(null)
+    navigate('/', { replace: true })
   }
 
   if (deleted || status.kind === 'ended') {
     const text = END_TEXT[deleted ? 'deleted' : status.kind === 'ended' ? status.reason : 'revoked']
     return (
       <CenteredCard title={text.title} subtitle={text.body}>
-        <Button onClick={leave}>{isAdmin ? 'Voltar ao painel' : 'Sair'}</Button>
+        {isAdmin ? <Button onClick={backToPanel}>Voltar ao painel</Button> : <Button onClick={useAnotherCode}>Usar um novo código</Button>}
       </CenteredCard>
     )
   }
@@ -102,15 +135,25 @@ function ChatRoom({ session }: { session: RoomSession }) {
       className="fixed inset-x-0 top-0 flex h-dvh flex-col overflow-hidden bg-ink-950"
       style={viewportHeight ? { height: `${viewportHeight}px` } : undefined}
     >
-      <ChatHeader
-        title={isAdmin ? (session.label ?? 'Conversa sem nome') : 'Conversa privada'}
-        expiresAt={expiresAt}
-        now={now}
-        connected={connected}
-        onLeave={leave}
-        leaveLabel={isAdmin ? '← Painel' : 'Sair'}
-        onDelete={() => setConfirmingDelete(true)}
-      />
+      {isAdmin ? (
+        <ChatHeader
+          title={session.label ?? 'Conversa sem nome'}
+          subtitle={`Aparece para a pessoa como “${alias}”`}
+          connected={connected}
+          onBack={backToPanel}
+          onEditSubtitle={() => {
+            setAliasDraft(alias === DEFAULT_HOST_ALIAS ? '' : alias)
+            setAliasError(null)
+            setEditingAlias(true)
+          }}
+          onDelete={() => setConfirmingDelete(true)}
+        />
+      ) : (
+        <>
+          <ChatHeader title={alias} subtitle="Mensagens somem 24 h após o envio" connected={connected} />
+          <NotificationsBanner />
+        </>
+      )}
       {confirmingDelete && (
         <ConfirmDialog
           title="Apagar conversa?"
@@ -123,8 +166,33 @@ function ChatRoom({ session }: { session: RoomSession }) {
             setDeleteError(null)
           }}
         >
-          A conversa será apagada agora <strong className="text-ink-200">para você e para a outra pessoa</strong>:
-          mensagens, fotos, vídeos e áudios. Não é possível desfazer.
+          O canal será apagado agora <strong className="text-ink-200">para você e para a outra pessoa</strong>: mensagens, fotos, vídeos e
+          áudios. Para voltarem a conversar, você precisará enviar um novo código.
+        </ConfirmDialog>
+      )}
+      {editingAlias && (
+        <ConfirmDialog
+          title="Como você aparece"
+          confirmLabel="Salvar"
+          confirmVariant="primary"
+          busy={savingAlias}
+          error={aliasError}
+          onConfirm={saveAlias}
+          onCancel={() => setEditingAlias(false)}
+        >
+          <p>Nome que esta pessoa vê no topo da conversa. Em branco, aparece “{DEFAULT_HOST_ALIAS}”.</p>
+          <input
+            value={aliasDraft}
+            onChange={(e) => setAliasDraft(e.target.value)}
+            maxLength={MAX_ROOM_LABEL_LENGTH}
+            placeholder={DEFAULT_HOST_ALIAS}
+            aria-label="Seu nome nesta conversa"
+            autoFocus
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !savingAlias) void saveAlias()
+            }}
+            className="mt-3 h-11 w-full rounded-lg border border-ink-700 bg-ink-950 px-3 text-ink-50 placeholder:text-ink-600 focus:border-ink-400 focus:outline-none"
+          />
         </ConfirmDialog>
       )}
       {status.kind === 'loading' ? (

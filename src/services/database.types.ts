@@ -5,6 +5,12 @@
 export type Database = {
   public: {
     Tables: {
+      push_subscriptions: {
+        Row: { endpoint: string; user_id: string; p256dh: string; auth: string; created_at: string }
+        Insert: { endpoint: string; user_id: string; p256dh: string; auth: string }
+        Update: never
+        Relationships: []
+      }
       admins: {
         Row: { user_id: string; created_at: string }
         Insert: never
@@ -43,6 +49,8 @@ export type Database = {
           admin_label_ct: string | null
           admin_label_iv: string | null
           admin_last_read_at: string
+          host_alias_ct: string | null
+          host_alias_iv: string | null
         }
         Insert: {
           access_hash: string
@@ -55,6 +63,8 @@ export type Database = {
         Update: {
           admin_label_ct?: string | null
           admin_label_iv?: string | null
+          host_alias_ct?: string | null
+          host_alias_iv?: string | null
         }
         Relationships: []
       }
@@ -109,7 +119,7 @@ export type Database = {
       mark_media_viewed: { Args: { p_message_id: string }; Returns: string | null }
       get_room_info: {
         Args: { p_room_id: string }
-        Returns: { id: string; created_at: string; expires_at: string; server_now: string }[]
+        Returns: { id: string; created_at: string; expires_at: string; server_now: string; host_alias_ct: string | null; host_alias_iv: string | null }[]
       }
     }
     Enums: { [_ in never]: never }

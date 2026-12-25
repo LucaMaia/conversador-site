@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { formatMessageTime } from '../../domain/chat.ts'
-import { formatDateTime, formatRemaining, remainingMs, roomPhase } from '../../domain/rooms.ts'
+import { formatDateTime, roomPhase } from '../../domain/rooms.ts'
 import type { DashboardRoom } from '../../hooks/useAdminRooms.ts'
 import type { AdminRoom } from '../../services/roomService.ts'
 import { Button } from '../ui/Button.tsx'
@@ -18,7 +18,7 @@ interface RoomCardProps {
   onRename: (room: AdminRoom, label: string) => Promise<void>
 }
 
-const INACTIVE_LABEL = { expired: 'Expirada', purging: 'Em limpeza' } as const
+const INACTIVE_LABEL = { expired: 'Encerrada', purging: 'Em remoção' } as const
 const CONFIRM_WINDOW_MS = 4000
 
 export function RoomCard({ room, now, masterKey, onDelete, onEnter, onRename }: RoomCardProps) {
@@ -117,7 +117,7 @@ export function RoomCard({ room, now, masterKey, onDelete, onEnter, onRename }: 
       <div className="mt-1 flex flex-col gap-0.5 pl-4 text-xs text-ink-400">
         {active && (
           <p className="truncate">
-            {room.hasGuest ? 'Convidado conectado' : 'Aguardando convidado'}
+            {room.hasGuest ? 'Pessoa conectada' : 'Aguardando a pessoa entrar com o código'}
             {room.lastMessageAt && (
               <span className={hasUnread ? 'text-accent-500' : undefined}>
                 {' · '}
@@ -127,18 +127,14 @@ export function RoomCard({ room, now, masterKey, onDelete, onEnter, onRename }: 
           </p>
         )}
         <p className="truncate">
-          Criada {formatDateTime(room.createdAt)} · Expira {formatDateTime(room.expiresAt)}
+          Criada {formatDateTime(room.createdAt)}
         </p>
       </div>
 
       {active ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
           <InviteCodeActions room={room} masterKey={masterKey} />
-          <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-end">
-            <span className="font-mono text-sm tabular-nums text-ink-50" aria-label="Tempo restante">
-              {formatRemaining(remainingMs(room.expiresAt, now))}
-              <span className="ml-1.5 font-sans text-xs text-ink-400 sm:hidden">restantes</span>
-            </span>
+          <div className="flex w-full items-center justify-end gap-3 sm:ml-auto sm:w-auto">
             <Button className="h-10 px-5 text-sm sm:h-9 sm:px-4" busy={entering} onClick={handleEnter}>
               Entrar
             </Button>

@@ -6,9 +6,11 @@ import type { RecordedAudio } from '../lib/audioRecorder.ts'
 import { prepareImage, prepareVideo, uploadEncryptedFile } from '../services/mediaService.ts'
 import { fetchMessages, sendMessage, subscribeToMessages } from '../services/messageService.ts'
 import { ServiceError } from '../services/errors.ts'
-import { fetchRoomInfo } from '../services/roomAccessService.ts'
+import { fetchRoomInfo, type RoomInfo } from '../services/roomAccessService.ts'
 
 const ACCESS_CHECK_MS = 15_000
+/** Cada mensagem fica visível por 24 horas (o servidor apaga em seguida). */
+export const MESSAGE_LIFETIME_MS = 24 * 60 * 60 * 1000
 
 function pendingMessage(id: string, senderRole: ChatMessage['senderRole'], payload: ChatMessage['payload']): ChatMessage {
   return {
@@ -38,6 +40,7 @@ export function useRoomChat(session: RoomSession, now: Date) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [status, setStatus] = useState<ChatStatus>({ kind: 'loading' })
   const [expiresAt, setExpiresAt] = useState<Date | null>(null)
+  const [hostAlias, setHostAlias] = useState<RoomInfo['hostAlias'] | null>(null)
   const [connected, setConnected] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
   const endedRef = useRef(false)
@@ -53,6 +56,7 @@ export function useRoomChat(session: RoomSession, now: Date) {
     try {
       const info = await fetchRoomInfo(roomId)
       if (!info) end('revoked')
+      else setHostAlias(info.hostAlias)
       return info
     } catch {
       return null
@@ -204,5 +208,10 @@ export function useRoomChat(session: RoomSession, now: Date) {
     [sendMedia],
   )
 
-  return { messages, status, expiresAt, connected, sendError, sendText, sendImage, sendVideo, sendAudio }
+  // Mensagens com mais de 24 horas somem da tela na hora certa (o servidor apaga logo depois).
+  const visible = messages.filter(
+    (m) => m.senderRole === 'system' || m.pending || now.getTime() - m.createdAt.getTime() < MESSAGE_LIFETIME_MS,
+  )
+
+  return { messages: visible, status, expiresAt, hostAlias, connected, sendError, sendText, sendImage, sendVideo, sendAudio }
 }

@@ -8,12 +8,15 @@ import { CenteredCard } from '../components/ui/CenteredCard.tsx'
 import { ErrorText } from '../components/ui/ErrorText.tsx'
 import { HomeLink } from '../components/ui/HomeLink.tsx'
 import type { VaultRecord } from '../lib/crypto/index.ts'
-import { signOut } from '../services/authService.ts'
+import { restoreAdmin, signOut } from '../services/authService.ts'
+import { disablePush } from '../services/pushService.ts'
 import { fetchVaultRecord } from '../services/vaultService.ts'
 
 // Fluxo: login → cofre (criar ou desbloquear) → painel.
-// A sessão desbloqueada fica no SessionContext, somente em memória.
+// O login fica salvo neste aparelho; a frase do cofre é pedida a cada abertura
+// (a master key só existe em memória).
 type UnlockState =
+  | { step: 'checking' }
   | { step: 'login' }
   | { step: 'loading-vault'; userId: string }
   | { step: 'vault'; userId: string; record: VaultRecord | null }
@@ -22,7 +25,24 @@ type UnlockState =
 export function AdminPage() {
   const navigate = useNavigate()
   const { admin, setAdmin, setRoom } = useSession()
-  const [state, setState] = useState<UnlockState>({ step: 'login' })
+  const [state, setState] = useState<UnlockState>({ step: 'checking' })
+
+  // Já logado neste aparelho: vai direto para a frase do cofre.
+  useEffect(() => {
+    if (state.step !== 'checking') return
+    let cancelled = false
+    restoreAdmin()
+      .then((identity) => {
+        if (cancelled) return
+        setState(identity ? { step: 'loading-vault', userId: identity.userId } : { step: 'login' })
+      })
+      .catch(() => {
+        if (!cancelled) setState({ step: 'login' })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [state.step])
 
   useEffect(() => {
     if (state.step !== 'loading-vault') return
@@ -43,6 +63,8 @@ export function AdminPage() {
     setAdmin(null)
     setRoom(null)
     setState({ step: 'login' })
+    // Saiu deste aparelho: para também de receber os avisos aqui.
+    await disablePush().catch(() => {})
     await signOut()
   }
 
@@ -71,6 +93,7 @@ export function AdminPage() {
           }}
         />
       )}
+      {state.step === 'checking' && <CenteredCard title="Abrindo…">{null}</CenteredCard>}
       {state.step === 'loading-vault' && <CenteredCard title="Carregando cofre…">{null}</CenteredCard>}
       {state.step === 'vault' && (
         <VaultForm

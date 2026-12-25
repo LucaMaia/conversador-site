@@ -13,7 +13,7 @@ export function NewRoomNotice({ code, onClose }: { code: string; onClose: () => 
         {code}
       </code>
       <p className="mt-2 text-xs text-ink-400">
-        Quem tiver este código entra na conversa e lê o conteúdo. Ele expira junto com a conversa, em 24 horas.
+        Quem tiver este código entra na conversa. Ele vale até você apagar o canal; a pessoa digita uma vez e o app guarda o acesso no aparelho dela.
       </p>
       <div className="mt-3 flex gap-2">
         <Button

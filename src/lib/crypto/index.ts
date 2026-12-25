@@ -18,3 +18,4 @@ export {
   type EncryptedInviteCode,
   type VaultRecord,
 } from './vault.ts'
+export { DEFAULT_HOST_ALIAS, decryptHostAlias, encryptHostAlias, type EncryptedHostAlias } from './hostAlias.ts'

@@ -1,7 +1,8 @@
 # conversador-site
 
-Mensageiro privado e temporário com criptografia ponta a ponta.
-Conversas duram 24 horas e só o administrador cria e exclui conversas.
+Mensageiro privado com criptografia ponta a ponta, instalável como app (PWA).
+Cada conversa é um canal permanente até o administrador apagá-lo; as mensagens somem 24 horas após o envio.
+O convidado digita o código uma vez e o app guarda o acesso no aparelho. Notificações push avisam "Nova mensagem" (sem conteúdo).
 
 ## Stack
 

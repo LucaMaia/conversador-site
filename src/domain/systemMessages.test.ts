@@ -10,7 +10,8 @@ Aqui você pode trocar mensagens, fotos, vídeos e áudios.
 🔒 Sobre a privacidade:
 
 * Fotos, vídeos e áudios são excluídos automaticamente após 15 minutos.
-* Conversas e todo o histórico são excluídos após 24 horas da criação.
+* Mensagens são excluídas automaticamente 24 horas após o envio.
+* Esta conversa fica salva no seu aparelho até ser encerrada pelo administrador.
 
 A plataforma utiliza mecanismos de segurança e criptografia para proteger suas informações.`
 

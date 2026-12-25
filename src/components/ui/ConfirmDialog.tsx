@@ -10,10 +10,12 @@ interface ConfirmDialogProps {
   error: string | null
   onConfirm: () => void
   onCancel: () => void
+  /** Botão de confirmar: vermelho (padrão, ações destrutivas) ou comum. */
+  confirmVariant?: 'danger-solid' | 'primary'
 }
 
 /** Confirmação para ações destrutivas. No celular, aparece como painel inferior. */
-export function ConfirmDialog({ title, children, confirmLabel, busy, error, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, children, confirmLabel, busy, error, onConfirm, onCancel, confirmVariant = 'danger-solid' }: ConfirmDialogProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !busy) onCancel()
@@ -47,7 +49,7 @@ export function ConfirmDialog({ title, children, confirmLabel, busy, error, onCo
           <Button variant="ghost" className="flex-1" onClick={onCancel} disabled={busy}>
             Cancelar
           </Button>
-          <Button variant="danger-solid" className="flex-1" busy={busy} onClick={onConfirm} autoFocus>
+          <Button variant={confirmVariant} className="flex-1" busy={busy} onClick={onConfirm} autoFocus={confirmVariant === 'danger-solid'}>
             {confirmLabel}
           </Button>
         </div>

@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SessionProvider, useSession, type AdminSession, type RoomSession } from '../app/sessionContext.tsx'
 
@@ -8,6 +8,7 @@ vi.mock('../hooks/useRoomChat.ts', () => ({
     messages: [],
     status: { kind: 'ready' },
     expiresAt: null,
+    hostAlias: null,
     connected: true,
     sendError: null,
     sendText: async () => {},
@@ -17,10 +18,16 @@ vi.mock('../hooks/useRoomChat.ts', () => ({
   }),
 }))
 vi.mock('../hooks/useServerClock.ts', () => ({ useServerClock: () => ({ now: new Date(), synced: true }) }))
-vi.mock('../services/authService.ts', () => ({ signOut: vi.fn(async () => {}) }))
+const forgetGuest = vi.fn(async () => {})
+vi.mock('../services/guestService.ts', () => ({ forgetGuest: () => forgetGuest() }))
+vi.mock('../components/app/NotificationsToggle.tsx', () => ({ NotificationsBanner: () => null }))
 vi.mock('../services/activityService.ts', () => ({ markRoomRead: vi.fn(async () => {}) }))
 const deleteRoom = vi.fn(async (_roomId: string) => {})
-vi.mock('../services/roomService.ts', () => ({ deleteRoom: (roomId: string) => deleteRoom(roomId) }))
+const setHostAlias = vi.fn(async (..._args: [string, CryptoKey, string]) => 'Luca' as string | null)
+vi.mock('../services/roomService.ts', () => ({
+  deleteRoom: (roomId: string) => deleteRoom(roomId),
+  setHostAlias: (roomId: string, key: CryptoKey, alias: string) => setHostAlias(roomId, key, alias),
+}))
 
 const { ChatPage } = await import('./ChatPage.tsx')
 
@@ -92,32 +99,44 @@ describe('chat sem sessão de conversa', () => {
 describe('saída do chat', () => {
   it('admin volta para a lista de conversas', async () => {
     renderChat('admin')
-    const back = await screen.findByRole('button', { name: /Painel/ })
+    const back = await screen.findByRole('button', { name: 'Voltar ao painel' })
     await act(async () => back.click())
     expect(await screen.findByText('lista de conversas')).toBeInTheDocument()
   })
 
-  it('convidado volta para a tela do código', async () => {
+  it('convidado vê o administrador como "Desconhecido", sem sair nem apagar', async () => {
     renderChat('guest')
-    const leave = await screen.findByRole('button', { name: 'Sair' })
-    await act(async () => leave.click())
-    expect(await screen.findByText('tela do código')).toBeInTheDocument()
+    expect(await screen.findByText('Desconhecido')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Voltar ao painel' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Apagar conversa' })).not.toBeInTheDocument()
   })
 })
 
-describe('apagar conversa pelo chat', () => {
+describe('nome do administrador para o convidado', () => {
+  beforeEach(() => setHostAlias.mockClear())
+
+  it('admin troca o nome com que aparece', async () => {
+    renderChat('admin')
+    const edit = await screen.findByRole('button', { name: /Aparece para a pessoa como/ })
+    await act(async () => edit.click())
+    const input = screen.getByRole('textbox', { name: 'Seu nome nesta conversa' })
+    fireEvent.change(input, { target: { value: 'Luca' } })
+    await act(async () => screen.getByRole('button', { name: 'Salvar' }).click())
+    expect(setHostAlias).toHaveBeenCalledWith('r', fakeKey, 'Luca')
+    expect(await screen.findByText('Aparece para a pessoa como “Luca”')).toBeInTheDocument()
+  })
+})
+
+describe('apagar conversa pelo chat (só o admin)', () => {
   beforeEach(() => deleteRoom.mockReset())
 
-  it('o convidado vê o botão de apagar', async () => {
-    renderChat('guest')
-    expect(await screen.findByRole('button', { name: 'Apagar conversa' })).toBeInTheDocument()
-  })
-
-  it('o admin também apaga pelo chat e pode voltar ao painel', async () => {
+  it('apaga pelo chat e pode voltar ao painel', async () => {
     deleteRoom.mockResolvedValueOnce(undefined)
     renderChat('admin')
     const trash = await screen.findByRole('button', { name: 'Apagar conversa' })
     await act(async () => trash.click())
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('para você e para a outra pessoa')
+    expect(deleteRoom).not.toHaveBeenCalled()
     await act(async () => screen.getByRole('button', { name: 'Apagar' }).click())
     expect(deleteRoom).toHaveBeenCalledWith('r')
     expect(await screen.findByText('Conversa apagada')).toBeInTheDocument()
@@ -126,21 +145,8 @@ describe('apagar conversa pelo chat', () => {
     expect(await screen.findByText('lista de conversas')).toBeInTheDocument()
   })
 
-  it('pede confirmação, apaga a sala atual e avisa', async () => {
-    deleteRoom.mockResolvedValueOnce(undefined)
-    renderChat('guest')
-    const trash = await screen.findByRole('button', { name: 'Apagar conversa' })
-    await act(async () => trash.click())
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('para você e para a outra pessoa')
-    expect(deleteRoom).not.toHaveBeenCalled()
-
-    await act(async () => screen.getByRole('button', { name: 'Apagar' }).click())
-    expect(deleteRoom).toHaveBeenCalledWith('r')
-    expect(await screen.findByText('Conversa apagada')).toBeInTheDocument()
-  })
-
   it('cancelar não apaga nada', async () => {
-    renderChat('guest')
+    renderChat('admin')
     const trash = await screen.findByRole('button', { name: 'Apagar conversa' })
     await act(async () => trash.click())
     await act(async () => screen.getByRole('button', { name: 'Cancelar' }).click())
@@ -150,7 +156,7 @@ describe('apagar conversa pelo chat', () => {
 
   it('falha no servidor mostra o erro e mantém a conversa', async () => {
     deleteRoom.mockRejectedValueOnce(new Error('rede'))
-    renderChat('guest')
+    renderChat('admin')
     const trash = await screen.findByRole('button', { name: 'Apagar conversa' })
     await act(async () => trash.click())
     await act(async () => screen.getByRole('button', { name: 'Apagar' }).click())

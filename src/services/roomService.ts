@@ -3,6 +3,7 @@ import {
   decryptInviteCode,
   decryptRoomLabel,
   deriveRoomKeys,
+  encryptHostAlias,
   encryptInviteCode,
   encryptRoomLabel,
   generateInviteSecret,
@@ -136,4 +137,15 @@ export async function deleteRoom(roomId: string): Promise<void> {
   if (error || !data?.deleted) {
     throw new ServiceError('Não foi possível excluir a conversa.', { cause: error })
   }
+}
+
+/** Define o nome com que o convidado vê o administrador nesta conversa (vazio = "Desconhecido"). */
+export async function setHostAlias(roomId: string, roomKey: CryptoKey, alias: string): Promise<string | null> {
+  const normalized = normalizeRoomLabel(alias)
+  const columns = normalized
+    ? await encryptHostAlias(roomKey, roomId, normalized)
+    : { host_alias_ct: null, host_alias_iv: null }
+  const { data, error } = await supabase.from('rooms').update(columns).eq('id', roomId).select('id')
+  if (error || data.length === 0) throw new ServiceError('Não foi possível salvar o nome.', { cause: error })
+  return normalized
 }

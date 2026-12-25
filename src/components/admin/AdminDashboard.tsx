@@ -11,6 +11,7 @@ import { Button } from '../ui/Button.tsx'
 import { ErrorText } from '../ui/ErrorText.tsx'
 import { HomeLink } from '../ui/HomeLink.tsx'
 import { LogoutIcon } from '../ui/icons.tsx'
+import { NotificationsSwitch } from '../app/NotificationsToggle.tsx'
 import { NewRoomNotice } from './NewRoomNotice.tsx'
 import { RoomCard } from './RoomCard.tsx'
 import { StatsBar } from './StatsBar.tsx'
@@ -74,18 +75,21 @@ export function AdminDashboard({ userId, masterKey, onSignOut, onEnterRoom }: Ad
           <HomeLink className="-ml-2" />
           <h1 className="text-lg font-semibold">Conversas</h1>
         </div>
+        <div className="-mr-2 flex items-center gap-1">
+        <NotificationsSwitch />
         {/* Sair também tranca o cofre: a chave só existe em memória. */}
         <button
           type="button"
           onClick={onSignOut}
-          className="-mr-2 inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-50"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-50"
         >
           <LogoutIcon className="size-4" />
           Sair
         </button>
+        </div>
       </header>
 
-      <StatsBar active={active.length} expired={inactive.length} />
+      <StatsBar channels={active.length} withGuest={active.filter((r) => r.hasGuest).length} />
 
       <div className="flex flex-col gap-3">
         <form onSubmit={handleCreate} className="flex gap-2">
@@ -101,7 +105,9 @@ export function AdminDashboard({ userId, masterKey, onSignOut, onEnterRoom }: Ad
             Nova conversa
           </Button>
         </form>
-        <p className="text-xs text-ink-600">O nome fica cifrado no seu cofre e só você o vê.</p>
+        <p className="text-xs text-ink-600">
+          O nome fica cifrado no seu cofre e só você o vê. O canal fica até você apagá-lo; as mensagens somem 24 h após o envio.
+        </p>
         <ErrorText message={createError} />
         {newCode && <NewRoomNotice code={newCode} onClose={() => setNewCode(null)} />}
       </div>
@@ -110,7 +116,7 @@ export function AdminDashboard({ userId, masterKey, onSignOut, onEnterRoom }: Ad
 
       <section aria-labelledby="active-heading" className="flex flex-col gap-3">
         <h2 id="active-heading" className="text-xs font-medium tracking-wide text-ink-400 uppercase">
-          Ativas
+          Canais
           {unreadTotal > 0 && (
             <span className="ml-2 normal-case tracking-normal text-accent-500">
               {unreadTotal === 1 ? '1 mensagem nova' : `${unreadTotal} mensagens novas`}
@@ -120,7 +126,7 @@ export function AdminDashboard({ userId, masterKey, onSignOut, onEnterRoom }: Ad
         {loading ? (
           <p className="text-sm text-ink-400">Carregando…</p>
         ) : active.length === 0 ? (
-          <p className="text-sm text-ink-400">Nenhuma conversa ativa.</p>
+          <p className="text-sm text-ink-400">Nenhum canal ainda. Crie uma conversa e envie o código para a pessoa.</p>
         ) : (
           <ul className="flex flex-col gap-2.5">
             {active.map((room) => (
@@ -133,7 +139,7 @@ export function AdminDashboard({ userId, masterKey, onSignOut, onEnterRoom }: Ad
       {inactive.length > 0 && (
         <section aria-labelledby="inactive-heading" className="flex flex-col gap-3">
           <h2 id="inactive-heading" className="text-xs font-medium tracking-wide text-ink-400 uppercase">
-            Expiradas — aguardando limpeza
+            Em remoção
           </h2>
           <ul className="flex flex-col gap-2.5">
             {inactive.map((room) => (

@@ -46,3 +46,13 @@ export async function signInAdmin(login: string, password: string): Promise<Admi
 export async function signOut(): Promise<void> {
   await supabase.auth.signOut()
 }
+
+/** Administrador já logado neste aparelho (a frase do cofre continua sendo pedida). */
+export async function restoreAdmin(): Promise<AdminIdentity | null> {
+  const { data } = await supabase.auth.getSession()
+  const user = data.session?.user
+  if (!user || user.is_anonymous) return null
+  const { data: adminRow, error } = await supabase.from('admins').select('user_id').eq('user_id', user.id).maybeSingle()
+  if (error || !adminRow) return null
+  return { userId: user.id }
+}

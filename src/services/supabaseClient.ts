@@ -2,12 +2,13 @@ import { createClient } from '@supabase/supabase-js'
 import type { Database } from './database.types.ts'
 import { env } from '../config/env.ts'
 
-// Sessões existem somente em memória: ao recarregar ou reabrir o site,
-// o participante precisa informar o código novamente e o admin precisa
-// fazer login e desbloquear o cofre outra vez.
+// A sessão fica salva neste aparelho: o convidado volta direto para a conversa e o
+// administrador continua logado (a frase do cofre é pedida a cada abertura; a master key
+// nunca é salva). A chave da conversa do convidado fica no IndexedDB (deviceAccess.ts).
 export const supabase = createClient<Database>(env.supabaseUrl, env.supabasePublishableKey, {
   auth: {
-    persistSession: false,
+    persistSession: true,
+    storageKey: 'mensageiro-sessao',
     autoRefreshToken: true,
     detectSessionInUrl: false,
   },
