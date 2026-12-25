@@ -11,6 +11,7 @@ const HINT: Partial<Record<PushState, string>> = {
 export function NotificationsBanner({ className = '' }: { className?: string }) {
   const [state, setState] = useState<PushState | null>(null)
   const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
   const [dismissed, setDismissed] = useState(() => sessionStorage.getItem('mensageiro:aviso-notificacao') === 'fechado')
 
   useEffect(() => {
@@ -21,19 +22,25 @@ export function NotificationsBanner({ className = '' }: { className?: string }) 
   const hint = HINT[state]
 
   return (
-    <div className={`flex items-center gap-3 border-b border-ink-800 bg-ink-900/80 px-4 py-2 text-xs text-ink-200 ${className}`}>
+    <div className={`flex items-center gap-3 border-b border-accent-500/30 bg-accent-500/10 px-4 py-2.5 text-xs text-ink-100 ${className}`}>
       <BellIcon className="size-4 shrink-0 text-accent-500" />
-      <span className="min-w-0 flex-1">{hint ?? 'Receba um aviso quando chegar mensagem.'}</span>
+      <span className="min-w-0 flex-1">
+        {failure ?? hint ?? 'Ative as notificações para saber quando chegar mensagem, mesmo com o app fechado.'}
+      </span>
       {state === 'off' && (
         <button
           type="button"
           disabled={busy}
           onClick={async () => {
             setBusy(true)
+            setFailure(null)
             try {
-              setState(await enablePush())
-            } catch {
+              const next = await enablePush()
+              setState(next)
+              if (next === 'off') setFailure('A permissão não foi concedida. Toque em Ativar de novo e escolha Permitir.')
+            } catch (err) {
               setState('off')
+              setFailure(err instanceof Error && err.message ? `Não foi possível ativar: ${err.message}` : 'Não foi possível ativar. Tente de novo.')
             } finally {
               setBusy(false)
             }
@@ -79,8 +86,8 @@ export function NotificationsSwitch() {
             await disablePush()
             setState('off')
           } else setState(await enablePush())
-        } catch {
-          // mantém o estado anterior
+        } catch (err) {
+          window.alert(err instanceof Error && err.message ? `Não foi possível ativar os avisos: ${err.message}` : 'Não foi possível ativar os avisos.')
         } finally {
           setBusy(false)
         }

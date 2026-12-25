@@ -40,13 +40,14 @@ function keyBytes(key: string): Uint8Array<ArrayBuffer> {
 async function save(subscription: PushSubscription): Promise<void> {
   const { data } = await supabase.auth.getUser()
   const json = subscription.toJSON()
-  if (!data.user || !json.keys?.p256dh || !json.keys.auth) throw new ServiceError('Não foi possível ativar as notificações.')
+  if (!data.user) throw new ServiceError('sessão não encontrada; abra a conversa de novo.')
+  if (!json.keys?.p256dh || !json.keys.auth) throw new ServiceError('o aparelho não forneceu as chaves de notificação.')
   // O aparelho pode ter trocado de sessão (outro código): a inscrição passa para a sessão atual.
   await supabase.from('push_subscriptions').delete().eq('endpoint', subscription.endpoint)
   const { error } = await supabase
     .from('push_subscriptions')
     .insert({ endpoint: subscription.endpoint, user_id: data.user.id, p256dh: json.keys.p256dh, auth: json.keys.auth })
-  if (error) throw new ServiceError('Não foi possível ativar as notificações.', { cause: error })
+  if (error) throw new ServiceError(`o servidor recusou (${error.message}).`, { cause: error })
 }
 
 export async function getPushState(): Promise<PushState> {

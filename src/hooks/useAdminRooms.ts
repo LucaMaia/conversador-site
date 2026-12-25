@@ -3,7 +3,7 @@ import { fetchRoomActivity, subscribeToMessageNotices, type RoomActivity } from 
 import { ServiceError } from '../services/errors.ts'
 import { createRoom, deleteRoom, listRooms, renameRoom, type AdminRoom } from '../services/roomService.ts'
 
-const REFRESH_MS = 30_000
+const REFRESH_MS = 15_000
 
 export interface DashboardRoom extends AdminRoom {
   readonly unread: number
@@ -21,6 +21,8 @@ export function useAdminRooms(adminUserId: string, masterKey: CryptoKey) {
   const [activity, setActivity] = useState<Map<string, RoomActivity>>(new Map())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // Muda quando o app volta do segundo plano: reconecta o tempo real e atualiza a lista.
+  const [epoch, setEpoch] = useState(0)
 
   const refresh = useCallback(async () => {
     try {
@@ -39,7 +41,22 @@ export function useAdminRooms(adminUserId: string, masterKey: CryptoKey) {
     void refresh()
     const timer = setInterval(() => void refresh(), REFRESH_MS)
     return () => clearInterval(timer)
-  }, [refresh])
+  }, [refresh, epoch])
+
+  useEffect(() => {
+    let hiddenAt = 0
+    const resume = () => setEpoch((n) => n + 1)
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now()
+      else if (hiddenAt && Date.now() - hiddenAt > 1500) resume()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('online', resume)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('online', resume)
+    }
+  }, [])
 
   // Mensagens novas em tempo real: atualiza contador e última atividade.
   useEffect(
@@ -55,7 +72,7 @@ export function useAdminRooms(adminUserId: string, masterKey: CryptoKey) {
           return next
         })
       }),
-    [],
+    [epoch],
   )
 
   const withActivity: DashboardRoom[] = rooms.map((r) => ({ ...r, ...(activity.get(r.id) ?? NO_ACTIVITY) }))

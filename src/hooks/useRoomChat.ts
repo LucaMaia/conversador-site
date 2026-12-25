@@ -4,7 +4,7 @@ import { mergeMessages, type ChatMessage } from '../domain/chat.ts'
 import { MAX_TEXT_LENGTH, type MediaPayload } from '../domain/messagePayload.ts'
 import type { RecordedAudio } from '../lib/audioRecorder.ts'
 import { prepareImage, prepareVideo, uploadEncryptedFile } from '../services/mediaService.ts'
-import { fetchMessages, sendMessage, subscribeToMessages } from '../services/messageService.ts'
+import { fetchMessages, fetchMessagesSince, sendMessage, subscribeToMessages } from '../services/messageService.ts'
 import { ServiceError } from '../services/errors.ts'
 import { fetchRoomInfo, type RoomInfo } from '../services/roomAccessService.ts'
 
@@ -44,6 +44,9 @@ export function useRoomChat(session: RoomSession, now: Date) {
   const [connected, setConnected] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
   const endedRef = useRef(false)
+  // Muda quando o app volta do segundo plano ou da falta de internet: reconecta do zero.
+  const [epoch, setEpoch] = useState(0)
+  const latestRef = useRef<Date | null>(null)
 
   const end = useCallback((reason: ChatEndReason) => {
     if (endedRef.current) return
@@ -63,6 +66,45 @@ export function useRoomChat(session: RoomSession, now: Date) {
     }
   }, [roomId, end])
 
+  useEffect(() => {
+    const confirmed = messages.filter((m) => !m.pending)
+    const last = confirmed.at(-1)
+    if (last) latestRef.current = last.createdAt
+  }, [messages])
+
+  /** Busca o que chegou depois da última mensagem conhecida (o tempo real pode ter perdido algo). */
+  const catchUp = useCallback(async () => {
+    if (endedRef.current) return
+    const since = latestRef.current
+    try {
+      const fresh = since ? await fetchMessagesSince(roomId, roomKey, new Date(since.getTime() - 5000)) : await fetchMessages(roomId, roomKey)
+      if (fresh.length && !endedRef.current) setMessages((current) => mergeMessages(current, fresh))
+    } catch {
+      // sem internet: tenta de novo na próxima vez
+    }
+  }, [roomId, roomKey])
+
+  // Voltou para o app (ou a internet voltou): reconecta o tempo real e busca o que chegou.
+  useEffect(() => {
+    let hiddenAt = 0
+    const resume = () => setEpoch((n) => n + 1)
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now()
+      else if (hiddenAt && Date.now() - hiddenAt > 1500) resume()
+    }
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) resume()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('online', resume)
+    window.addEventListener('pageshow', onPageShow)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('online', resume)
+      window.removeEventListener('pageshow', onPageShow)
+    }
+  }, [])
+
   // Carga inicial, tempo real e verificação periódica de acesso.
   useEffect(() => {
     endedRef.current = false
@@ -80,7 +122,11 @@ export function useRoomChat(session: RoomSession, now: Date) {
         (message) => {
           if (!endedRef.current) setMessages((current) => mergeMessages(current, [message]))
         },
-        setConnected,
+        (isConnected) => {
+          setConnected(isConnected)
+          // (Re)conectou: recupera o que pode ter chegado enquanto estava desconectado.
+          if (isConnected) void catchUp()
+        },
       )
 
       try {
@@ -94,13 +140,17 @@ export function useRoomChat(session: RoomSession, now: Date) {
       }
     })()
 
-    const timer = setInterval(() => void checkAccess(), ACCESS_CHECK_MS)
+    // Reserva: confere o acesso e busca mensagens novas a cada 15 s, mesmo se o tempo real cair.
+    const timer = setInterval(() => {
+      void checkAccess()
+      void catchUp()
+    }, ACCESS_CHECK_MS)
     return () => {
       cancelled = true
       clearInterval(timer)
       unsubscribe?.()
     }
-  }, [roomId, roomKey, checkAccess])
+  }, [roomId, roomKey, checkAccess, catchUp, epoch])
 
   // Expiração pelo relógio do servidor (a RLS já bloqueia no mesmo instante).
   const expired = expiresAt !== null && now.getTime() >= expiresAt.getTime()

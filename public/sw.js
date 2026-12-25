@@ -11,9 +11,11 @@ self.addEventListener('push', (event) => {
     message = {}
   }
   event.waitUntil((async () => {
-    // Com o app aberto e visível, a própria conversa já mostra a mensagem.
+    // Com o app aberto e visível, a própria conversa já mostra a mensagem. No iPhone o aviso
+    // é sempre exibido: o sistema cancela a inscrição de quem recebe push sem mostrar nada.
+    const apple = /iPhone|iPad|iPod|Macintosh/.test(self.navigator.userAgent)
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-    if (windows.some((client) => client.visibilityState === 'visible' && client.focused)) return
+    if (!apple && windows.some((client) => client.visibilityState === 'visible' && client.focused)) return
     await self.registration.showNotification(message.title || 'Mensageiro', {
       body: message.body || 'Nova mensagem',
       tag: message.tag || 'nova-mensagem',

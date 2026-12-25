@@ -11,7 +11,7 @@ import { Button } from '../ui/Button.tsx'
 import { ErrorText } from '../ui/ErrorText.tsx'
 import { HomeLink } from '../ui/HomeLink.tsx'
 import { LogoutIcon } from '../ui/icons.tsx'
-import { NotificationsSwitch } from '../app/NotificationsToggle.tsx'
+import { NotificationsBanner, NotificationsSwitch } from '../app/NotificationsToggle.tsx'
 import { NewRoomNotice } from './NewRoomNotice.tsx'
 import { RoomCard } from './RoomCard.tsx'
 import { StatsBar } from './StatsBar.tsx'
@@ -88,6 +88,8 @@ export function AdminDashboard({ userId, masterKey, onSignOut, onEnterRoom }: Ad
         </button>
         </div>
       </header>
+
+      <NotificationsBanner className="-mx-4 rounded-none sm:mx-0 sm:rounded-xl sm:border" />
 
       <StatsBar channels={active.length} withGuest={active.filter((r) => r.hasGuest).length} />
 

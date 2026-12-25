@@ -49,6 +49,19 @@ export async function fetchMessages(roomId: string, roomKey: CryptoKey): Promise
   return Promise.all(data.map((row) => toChatMessage(roomKey, row)))
 }
 
+/** Mensagens criadas depois de `since` (para recuperar o que chegou com o app em segundo plano). */
+export async function fetchMessagesSince(roomId: string, roomKey: CryptoKey, since: Date): Promise<ChatMessage[]> {
+  const { data, error } = await supabase
+    .from('messages')
+    .select(COLUMNS)
+    .eq('room_id', roomId)
+    .gt('created_at', since.toISOString())
+    .order('created_at', { ascending: true })
+    .limit(500)
+  if (error) throw new ServiceError('Não foi possível carregar as mensagens.', { cause: error })
+  return Promise.all(data.map((row) => toChatMessage(roomKey, row)))
+}
+
 /** Cifra no navegador e envia. Retorna a mensagem confirmada pelo servidor. */
 export async function sendMessage(
   roomId: string,
