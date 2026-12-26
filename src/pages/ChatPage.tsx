@@ -15,7 +15,8 @@ import { useVisualViewportHeight } from '../hooks/useVisualViewportHeight.ts'
 import { DEFAULT_HOST_ALIAS, decryptHostAlias, MAX_ROOM_LABEL_LENGTH } from '../lib/crypto/index.ts'
 import { markRoomRead } from '../services/activityService.ts'
 import { ServiceError } from '../services/errors.ts'
-import { forgetGuest } from '../services/guestService.ts'
+import { forgetRoom } from '../services/guestService.ts'
+import { markGuestRead } from '../services/guestInbox.ts'
 import { deleteRoom, setHostAlias } from '../services/roomService.ts'
 
 export function ChatPage() {
@@ -62,11 +63,12 @@ function ChatRoom({ session }: { session: RoomSession }) {
     }
   }, [hostAlias, session.roomKey, session.roomId])
 
-  // Admin com a conversa aberta: tudo que chega já conta como lido.
+  // Conversa aberta: tudo que chega já conta como lido.
   const messageCount = messages.length
   useEffect(() => {
-    if (!isAdmin || status.kind !== 'ready') return
-    markRoomRead(session.roomId).catch(() => {})
+    if (status.kind !== 'ready') return
+    if (isAdmin) markRoomRead(session.roomId).catch(() => {})
+    else markGuestRead(session.roomId)
   }, [isAdmin, status.kind, messageCount, session.roomId])
 
   // Só o administrador apaga o canal (para os dois).
@@ -115,17 +117,23 @@ function ChatRoom({ session }: { session: RoomSession }) {
     setRoom(null)
   }
 
-  async function useAnotherCode() {
-    await forgetGuest()
+  function backToList() {
+    markGuestRead(session.roomId)
+    navigate('/conversas')
     setRoom(null)
-    navigate('/', { replace: true })
+  }
+
+  async function removeEnded() {
+    await forgetRoom(session.roomId)
+    navigate('/conversas', { replace: true })
+    setRoom(null)
   }
 
   if (deleted || status.kind === 'ended') {
     const text = END_TEXT[deleted ? 'deleted' : status.kind === 'ended' ? status.reason : 'revoked']
     return (
       <CenteredCard title={text.title} subtitle={text.body}>
-        {isAdmin ? <Button onClick={backToPanel}>Voltar ao painel</Button> : <Button onClick={useAnotherCode}>Usar um novo código</Button>}
+        {isAdmin ? <Button onClick={backToPanel}>Voltar ao painel</Button> : <Button onClick={removeEnded}>Voltar às conversas</Button>}
       </CenteredCard>
     )
   }
@@ -150,7 +158,7 @@ function ChatRoom({ session }: { session: RoomSession }) {
         />
       ) : (
         <>
-          <ChatHeader title={alias} subtitle="Mensagens somem 24 h após o envio" connected={connected} />
+          <ChatHeader title={alias} subtitle="Mensagens somem 24 h após o envio" connected={connected} onBack={backToList} backLabel="Voltar às conversas" />
           <NotificationsBanner />
         </>
       )}

@@ -1,9 +1,8 @@
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { deriveRoomKeys, parseInviteCode } from '../lib/crypto/index.ts'
 import { toHex } from '../lib/crypto/encoding.ts'
-import { clearGuestAccess, loadGuestAccess, saveGuestAccess } from './deviceAccess.ts'
+import { loadGuestAccesses, removeGuestAccess, saveGuestAccess, type StoredGuestAccess } from './deviceAccess.ts'
 import { ServiceError } from './errors.ts'
-import { fetchRoomInfo } from './roomAccessService.ts'
 import { supabase } from './supabaseClient.ts'
 
 export interface GuestAccess {
@@ -36,7 +35,10 @@ async function joinWithToken(accessToken: string): Promise<string> {
   return data.room_id
 }
 
-async function newAnonymousSession(): Promise<void> {
+/** Usa a sessão anônima deste aparelho; sem ela (ou com o admin logado), abre uma nova. */
+async function ensureAnonymousSession(): Promise<void> {
+  const { data } = await supabase.auth.getSession()
+  if (data.session?.user.is_anonymous) return
   await supabase.auth.signOut()
   const { error } = await supabase.auth.signInAnonymously()
   if (error) {
@@ -47,11 +49,11 @@ async function newAnonymousSession(): Promise<void> {
 }
 
 /**
- * Entrada do convidado com o código:
+ * Entrada com um código (a primeira conversa ou mais uma na lista):
  *  1. valida o formato e deriva as chaves no aparelho;
- *  2. abre uma sessão anônima nova;
+ *  2. usa a sessão anônima do aparelho (ou abre uma);
  *  3. envia apenas o access_token à Edge Function join-room;
- *  4. guarda o acesso neste aparelho, para as próximas aberturas irem direto à conversa.
+ *  4. guarda o acesso neste aparelho.
  */
 export async function joinWithCode(input: string): Promise<GuestAccess> {
   let secret
@@ -63,68 +65,47 @@ export async function joinWithCode(input: string): Promise<GuestAccess> {
   const { accessToken, roomKey } = await deriveRoomKeys(secret.bytes)
   const tokenHex = toHex(accessToken)
 
-  await newAnonymousSession()
-  let roomId: string
-  try {
-    roomId = await joinWithToken(tokenHex)
-  } catch (err) {
-    await supabase.auth.signOut()
-    throw err
-  }
+  await ensureAnonymousSession()
+  const roomId = await joinWithToken(tokenHex)
   await saveGuestAccess({ roomId, roomKey, accessToken: tokenHex })
   return { roomId, roomKey }
 }
 
 export type ResumeResult =
-  | { kind: 'ok'; access: GuestAccess }
+  | { kind: 'ok'; accesses: StoredGuestAccess[] }
   /** Nada guardado neste aparelho: pede o código. */
   | { kind: 'none' }
-  /** O canal foi apagado ou o código foi usado em outro aparelho: pede um código novo. */
+  /** Todas as conversas guardadas foram encerradas: pede um código novo. */
   | { kind: 'ended' }
 
-/** Abre a conversa guardada neste aparelho, sem pedir o código de novo. */
+/** Conversas guardadas neste aparelho, prontas para abrir sem pedir o código. */
 export async function resumeGuest(): Promise<ResumeResult> {
-  const stored = await loadGuestAccess()
-  if (!stored) return { kind: 'none' }
-  const access = { roomId: stored.roomId, roomKey: stored.roomKey }
+  const stored = await loadGuestAccesses()
+  if (!stored.length) return { kind: 'none' }
 
   const { data } = await supabase.auth.getSession()
   const user = data.session?.user
   // Administrador logado neste aparelho: não mistura as sessões.
   if (user && !user.is_anonymous) return { kind: 'none' }
+  // Sessão ativa: a lista confere cada conversa.
+  if (user) return { kind: 'ok', accesses: stored }
 
-  if (user) {
+  // A sessão se perdeu (ex.: dados limpos pelo sistema): entra de novo com os tokens guardados.
+  await ensureAnonymousSession()
+  const kept: StoredGuestAccess[] = []
+  for (const access of stored) {
     try {
-      const info = await fetchRoomInfo(stored.roomId)
-      if (info) return { kind: 'ok', access }
-    } catch {
-      // Sem internet: abre a conversa, que mostra o estado da conexão.
-      return { kind: 'ok', access }
+      if ((await joinWithToken(access.accessToken)) === access.roomId) kept.push(access)
+      else await removeGuestAccess(access.roomId)
+    } catch (err) {
+      if (err instanceof InvalidCodeError) await removeGuestAccess(access.roomId)
+      else kept.push(access) // sem internet agora: mantém
     }
-    // Sessão válida, mas sem acesso: canal apagado ou código usado em outro aparelho.
-    await clearGuestAccess()
-    await supabase.auth.signOut()
-    return { kind: 'ended' }
   }
-
-  // A sessão se perdeu (ex.: dados limpos pelo sistema): entra de novo com o token guardado.
-  try {
-    await newAnonymousSession()
-    const roomId = await joinWithToken(stored.accessToken)
-    if (roomId !== stored.roomId) throw new InvalidCodeError(INVALID)
-    return { kind: 'ok', access }
-  } catch (err) {
-    await supabase.auth.signOut()
-    if (err instanceof InvalidCodeError) {
-      await clearGuestAccess()
-      return { kind: 'ended' }
-    }
-    throw err
-  }
+  return kept.length ? { kind: 'ok', accesses: kept } : { kind: 'ended' }
 }
 
-/** Esquece a conversa deste aparelho (para entrar com outro código). */
-export async function forgetGuest(): Promise<void> {
-  await clearGuestAccess()
-  await supabase.auth.signOut()
+/** Tira uma conversa encerrada da lista deste aparelho. */
+export async function forgetRoom(roomId: string): Promise<void> {
+  await removeGuestAccess(roomId)
 }

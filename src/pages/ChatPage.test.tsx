@@ -18,8 +18,9 @@ vi.mock('../hooks/useRoomChat.ts', () => ({
   }),
 }))
 vi.mock('../hooks/useServerClock.ts', () => ({ useServerClock: () => ({ now: new Date(), synced: true }) }))
-const forgetGuest = vi.fn(async () => {})
-vi.mock('../services/guestService.ts', () => ({ forgetGuest: () => forgetGuest() }))
+vi.mock('../services/guestService.ts', () => ({ forgetRoom: vi.fn(async () => {}) }))
+const markGuestRead = vi.fn()
+vi.mock('../services/guestInbox.ts', () => ({ markGuestRead: (id: string) => markGuestRead(id) }))
 vi.mock('../components/app/NotificationsToggle.tsx', () => ({ NotificationsBanner: () => null }))
 vi.mock('../services/activityService.ts', () => ({ markRoomRead: vi.fn(async () => {}) }))
 const deleteRoom = vi.fn(async (_roomId: string) => {})
@@ -53,6 +54,7 @@ function renderChat(role: 'admin' | 'guest') {
         <Routes>
           <Route path="/" element={<p>tela do código</p>} />
           <Route path="/admin" element={<p>lista de conversas</p>} />
+          <Route path="/conversas" element={<p>lista do convidado</p>} />
           <Route path="/conversa" element={<Seed admin={admin} room={{ roomId: 'r', roomKey: fakeKey, role }} />} />
         </Routes>
       </MemoryRouter>
@@ -104,11 +106,19 @@ describe('saída do chat', () => {
     expect(await screen.findByText('lista de conversas')).toBeInTheDocument()
   })
 
-  it('convidado vê o administrador como "Desconhecido", sem sair nem apagar', async () => {
+  it('convidado vê o administrador como "Desconhecido" e não pode apagar', async () => {
     renderChat('guest')
     expect(await screen.findByText('Desconhecido')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Voltar ao painel' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Apagar conversa' })).not.toBeInTheDocument()
+  })
+
+  it('convidado volta para a lista de conversas e a conversa fica lida', async () => {
+    renderChat('guest')
+    const back = await screen.findByRole('button', { name: 'Voltar às conversas' })
+    await act(async () => back.click())
+    expect(await screen.findByText('lista do convidado')).toBeInTheDocument()
+    expect(markGuestRead).toHaveBeenCalledWith('r')
   })
 })
 

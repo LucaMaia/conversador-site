@@ -108,3 +108,27 @@ export function subscribeToMessages(
     void supabase.removeChannel(channel)
   }
 }
+
+/** Última mensagem da conversa (para a prévia na lista de conversas). */
+export async function fetchLastMessage(roomId: string, roomKey: CryptoKey): Promise<ChatMessage | null> {
+  const { data, error } = await supabase
+    .from('messages')
+    .select(COLUMNS)
+    .eq('room_id', roomId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+  if (error) throw new ServiceError('Não foi possível carregar a conversa.', { cause: error })
+  return data[0] ? toChatMessage(roomKey, data[0]) : null
+}
+
+/** Quantas mensagens de `senderRole` chegaram depois de `since`. */
+export async function countMessagesSince(roomId: string, senderRole: 'admin' | 'guest', since: Date): Promise<number> {
+  const { count, error } = await supabase
+    .from('messages')
+    .select('id', { count: 'exact', head: true })
+    .eq('room_id', roomId)
+    .eq('sender_role', senderRole)
+    .gt('created_at', since.toISOString())
+  if (error) return 0
+  return count ?? 0
+}

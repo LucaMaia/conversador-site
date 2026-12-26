@@ -6,8 +6,9 @@ interface ChatHeaderProps {
   /** Linha de baixo (ex.: "como você aparece" para o admin). */
   subtitle: string
   connected: boolean
-  /** Quando presente, mostra a seta de voltar (admin volta ao painel). */
+  /** Quando presente, mostra a seta de voltar (ao painel ou à lista de conversas). */
   onBack?: () => void
+  backLabel?: string
   /** Quando presente, mostra o lápis ao lado do subtítulo. */
   onEditSubtitle?: () => void
   /** Quando presente, mostra o botão de apagar a conversa. */
@@ -15,12 +16,12 @@ interface ChatHeaderProps {
 }
 
 /** Cabeçalho da conversa no estilo dos apps de mensagem: avatar, nome e estado. */
-export function ChatHeader({ title, subtitle, connected, onBack, onEditSubtitle, onDelete }: ChatHeaderProps) {
+export function ChatHeader({ title, subtitle, connected, onBack, backLabel = 'Voltar ao painel', onEditSubtitle, onDelete }: ChatHeaderProps) {
   const initial = Array.from(title.trim())[0]?.toUpperCase() ?? '?'
   return (
     <header className="flex shrink-0 items-center gap-2 border-b border-ink-800 bg-ink-900 px-2 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
       {onBack ? (
-        <IconButton label="Voltar ao painel" onClick={onBack}>
+        <IconButton label={backLabel} onClick={onBack}>
           <ArrowLeftIcon />
         </IconButton>
       ) : (

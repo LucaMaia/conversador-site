@@ -47,26 +47,45 @@ async function run<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) 
   }
 }
 
-export async function loadGuestAccess(): Promise<StoredGuestAccess | null> {
+const LIST_KEY = 'convidados'
+
+function valid(value: unknown): value is StoredGuestAccess {
+  const v = value as StoredGuestAccess | undefined
+  return Boolean(v && typeof v.roomId === 'string' && v.roomKey instanceof CryptoKey && /^[0-9a-f]{64}$/.test(v.accessToken))
+}
+
+/** Todas as conversas guardadas neste aparelho (a mais recente primeiro). */
+export async function loadGuestAccesses(): Promise<StoredGuestAccess[]> {
   try {
-    const value = (await run('readonly', (store) => store.get(KEY))) as StoredGuestAccess | undefined
-    return value && value.roomKey instanceof CryptoKey && /^[0-9a-f]{64}$/.test(value.accessToken) ? value : null
+    const list = ((await run('readonly', (store) => store.get(LIST_KEY))) as unknown[] | undefined) ?? []
+    // Versão anterior guardava uma conversa só.
+    const legacy = await run('readonly', (store) => store.get(KEY))
+    const all = [...list, ...(legacy ? [legacy] : [])].filter(valid)
+    const unique = new Map<string, StoredGuestAccess>()
+    for (const item of all) if (!unique.has(item.roomId)) unique.set(item.roomId, item)
+    return [...unique.values()].sort((a, b) => b.savedAt - a.savedAt)
   } catch {
-    return null
+    return []
   }
+}
+
+async function writeList(list: StoredGuestAccess[]): Promise<void> {
+  await run('readwrite', (store) => store.put(list, LIST_KEY))
+  await run('readwrite', (store) => store.delete(KEY))
 }
 
 export async function saveGuestAccess(access: Omit<StoredGuestAccess, 'savedAt'>): Promise<void> {
   try {
-    await run('readwrite', (store) => store.put({ ...access, savedAt: Date.now() }, KEY))
+    const list = (await loadGuestAccesses()).filter((item) => item.roomId !== access.roomId)
+    await writeList([{ ...access, savedAt: Date.now() }, ...list])
   } catch {
     // Sem IndexedDB (ex.: navegação anônima): vale só enquanto o app estiver aberto.
   }
 }
 
-export async function clearGuestAccess(): Promise<void> {
+export async function removeGuestAccess(roomId: string): Promise<void> {
   try {
-    await run('readwrite', (store) => store.delete(KEY))
+    await writeList((await loadGuestAccesses()).filter((item) => item.roomId !== roomId))
   } catch {
     // nada guardado
   }
